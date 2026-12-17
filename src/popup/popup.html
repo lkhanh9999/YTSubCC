@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>ViSub - Phụ đề Tiếng Việt YouTube</title>
+    <title>ViSub - Phụ đề & Lồng tiếng YouTube</title>
     <link rel="stylesheet" href="popup.css" />
   </head>
   <body>
@@ -13,16 +13,18 @@
           <span class="badge">VI</span>
           <div>
             <h1>ViSub YouTube</h1>
-            <p class="subtitle">Phụ đề Tiếng Việt trực tiếp trên trình phát</p>
+            <p class="subtitle">Phụ đề & Lồng tiếng Tiếng Việt</p>
           </div>
         </div>
-        <label class="switch" title="Bật / Tắt phụ đề">
+        <label class="switch" title="Bật / Tắt phụ đề chữ">
           <input type="checkbox" id="enabled" />
           <span class="slider"></span>
         </label>
       </header>
 
       <main class="controls">
+        <div class="section-title">Phụ đề hiển thị</div>
+
         <div class="field">
           <label for="displayMode">Chế độ hiển thị</label>
           <select id="displayMode">
@@ -53,9 +55,57 @@
         </div>
 
         <div class="divider"></div>
+        <div class="section-row">
+          <span class="section-title">Lồng tiếng Tiếng Việt</span>
+          <label class="switch small" title="Bật / Tắt lồng tiếng">
+            <input type="checkbox" id="dubEnabled" />
+            <span class="slider"></span>
+          </label>
+        </div>
 
         <div class="field">
-          <label for="provider">Bộ máy dịch</label>
+          <label for="dubEngine">Giọng đọc Tiếng Việt</label>
+          <select id="dubEngine">
+            <option value="google-tts">Google Tiếng Việt (Miễn phí - Ổn định)</option>
+            <option value="webspeech">Giọng trình duyệt (Web Speech API)</option>
+            <option value="openai-tts">OpenAI TTS (Cần OpenAI API Key)</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <div class="label-row">
+            <label for="dubRate">Tốc độ đọc</label>
+            <span id="dubRateValue">1.15x</span>
+          </div>
+          <input type="range" id="dubRate" min="0.8" max="1.7" step="0.05" />
+        </div>
+
+        <div class="field">
+          <div class="label-row">
+            <label for="dubVolume">Âm lượng lồng tiếng</label>
+            <span id="dubVolumeValue">100%</span>
+          </div>
+          <input type="range" id="dubVolume" min="20" max="100" step="5" />
+        </div>
+
+        <div class="field row">
+          <label for="duckOriginalAudio">Giảm tiếng gốc khi đọc</label>
+          <input type="checkbox" id="duckOriginalAudio" />
+        </div>
+
+        <div id="duckVolumeField" class="field">
+          <div class="label-row">
+            <label for="originalDuckVolume">Âm lượng video gốc khi lồng tiếng</label>
+            <span id="originalDuckVolumeValue">18%</span>
+          </div>
+          <input type="range" id="originalDuckVolume" min="0" max="60" step="2" />
+        </div>
+
+        <div class="divider"></div>
+        <div class="section-title">Bộ máy dịch</div>
+
+        <div class="field">
+          <label for="provider">Nguồn dịch</label>
           <select id="provider">
             <option value="google">Google Translate (Miễn phí - Mặc định)</option>
             <option value="gemini">Google Gemini AI (Cần API Key)</option>
@@ -71,6 +121,15 @@
           <div class="field">
             <label for="model">Model (để trống để dùng mặc định)</label>
             <input type="text" id="model" placeholder="gemini-2.0-flash / gpt-4o-mini" />
+          </div>
+          <div class="field">
+            <label for="openaiTtsVoice">Giọng OpenAI TTS</label>
+            <select id="openaiTtsVoice">
+              <option value="nova">Nova (Nữ tự nhiên)</option>
+              <option value="alloy">Alloy (Trung tính)</option>
+              <option value="onyx">Onyx (Nam trầm)</option>
+              <option value="shimmer">Shimmer (Nữ nhẹ nhàng)</option>
+            </select>
           </div>
         </div>
       </main>
