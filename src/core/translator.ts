@@ -14,10 +14,21 @@ export async function translateBatchWithGoogle(
 
   const sanitized = texts.map(sanitizeLineForBatch);
   const joined = sanitized.join('\n');
+  const encodedQuery = encodeURIComponent(joined);
+
+  // Tự chia nhỏ nếu URL quá dài để tránh lỗi HTTP 414 URI Too Long
+  if (encodedQuery.length > 1400 && sanitized.length > 1) {
+    const mid = Math.ceil(sanitized.length / 2);
+    const [left, right] = await Promise.all([
+      translateBatchWithGoogle(sanitized.slice(0, mid), fetchFn),
+      translateBatchWithGoogle(sanitized.slice(mid), fetchFn),
+    ]);
+    return [...left, ...right];
+  }
 
   const url =
     'https://translate.googleapis.com/translate_a/single' +
-    `?client=gtx&sl=en&tl=vi&dt=t&q=${encodeURIComponent(joined)}`;
+    `?client=gtx&sl=en&tl=vi&dt=t&q=${encodedQuery}`;
 
   const response = await fetchFn(url, { method: 'GET' });
   if (!response.ok) {
@@ -39,7 +50,6 @@ export async function translateBatchWithGoogle(
 
   const splitLines = fullTranslated.split('\n').map((l) => l.trim());
 
-  // Tự động chia đôi đệ quy nếu Google gộp/tách lệch số dòng để đảm bảo khớp 1:1
   if (splitLines.length !== sanitized.length) {
     const mid = Math.ceil(sanitized.length / 2);
     const [left, right] = await Promise.all([
