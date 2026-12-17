@@ -1,0 +1,70 @@
+name: Build, Test & Package ViSub Extension
+
+on:
+  push:
+    branches: [main, master]
+    tags: ['v*']
+  pull_request:
+    branches: [main, master]
+  workflow_dispatch:
+
+jobs:
+  quality-and-build:
+    name: Typecheck, Lint, Test & Build
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: TypeScript typecheck
+        run: npm run typecheck
+
+      - name: ESLint code check
+        run: npm run lint
+
+      - name: Run unit tests
+        run: npm run test
+
+      - name: Build extension
+        run: npm run build
+
+      - name: Package extension ZIP
+        run: |
+          cd dist
+          zip -r ../visub-youtube-extension.zip ./*
+
+      - name: Upload ZIP artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: visub-youtube-extension
+          path: visub-youtube-extension.zip
+          if-no-files-found: error
+
+  release:
+    name: Create GitHub Release
+    needs: quality-and-build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download built artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: visub-youtube-extension
+
+      - name: Publish Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: visub-youtube-extension.zip
+          generate_release_notes: true
