@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ViSub - Phụ đề Tiếng Việt YouTube</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <div class="app">
+      <header class="header">
+        <div class="brand">
+          <span class="badge">VI</span>
+          <div>
+            <h1>ViSub YouTube</h1>
+            <p class="subtitle">Phụ đề Tiếng Việt trực tiếp trên trình phát</p>
+          </div>
+        </div>
+        <label class="switch" title="Bật / Tắt phụ đề">
+          <input type="checkbox" id="enabled" />
+          <span class="slider"></span>
+        </label>
+      </header>
+
+      <main class="controls">
+        <div class="field">
+          <label for="displayMode">Chế độ hiển thị</label>
+          <select id="displayMode">
+            <option value="bilingual">Song ngữ (Tiếng Việt + Tiếng Anh)</option>
+            <option value="vi-only">Chỉ Tiếng Việt</option>
+          </select>
+        </div>
+
+        <div class="field row">
+          <label for="hideNativeCaptions">Ẩn phụ đề gốc của YouTube</label>
+          <input type="checkbox" id="hideNativeCaptions" />
+        </div>
+
+        <div class="field">
+          <div class="label-row">
+            <label for="fontSize">Cỡ chữ Tiếng Việt</label>
+            <span id="fontSizeValue">21px</span>
+          </div>
+          <input type="range" id="fontSize" min="14" max="34" step="1" />
+        </div>
+
+        <div class="field">
+          <div class="label-row">
+            <label for="bgOpacity">Độ đậm nền phụ đề</label>
+            <span id="bgOpacityValue">72%</span>
+          </div>
+          <input type="range" id="bgOpacity" min="0" max="95" step="5" />
+        </div>
+
+        <div class="divider"></div>
+
+        <div class="field">
+          <label for="provider">Bộ máy dịch</label>
+          <select id="provider">
+            <option value="google">Google Translate (Miễn phí - Mặc định)</option>
+            <option value="gemini">Google Gemini AI (Cần API Key)</option>
+            <option value="openai">OpenAI GPT (Cần API Key)</option>
+          </select>
+        </div>
+
+        <div id="apiFields" class="api-fields hidden">
+          <div class="field">
+            <label for="apiKey">API Key</label>
+            <input type="password" id="apiKey" placeholder="Nhập API Key..." />
+          </div>
+          <div class="field">
+            <label for="model">Model (để trống để dùng mặc định)</label>
+            <input type="text" id="model" placeholder="gemini-2.0-flash / gpt-4o-mini" />
+          </div>
+        </div>
+      </main>
+
+      <footer class="footer">
+        <button id="clearCacheBtn" type="button" class="btn-secondary">
+          Xóa bộ nhớ đệm bản dịch
+        </button>
+        <p id="statusText" class="status-text"></p>
+      </footer>
+    </div>
+    <script src="popup.js"></script>
+  </body>
+</html>
