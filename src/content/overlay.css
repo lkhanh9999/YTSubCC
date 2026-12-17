@@ -1,0 +1,108 @@
+/* Ẩn phụ đề mặc định của YouTube khi người dùng bật chế độ ẩn */
+.html5-video-player.visub-hide-native-cc .ytp-caption-window-container {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
+/* Nút VI tích hợp vào thanh điều khiển góc phải YouTube */
+.ytp-right-controls .visub-player-btn {
+  position: relative;
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  vertical-align: top;
+}
+
+.visub-player-btn-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 4px;
+  font-family: 'Roboto', Arial, sans-serif;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  line-height: 1;
+  border: 1.5px solid rgba(255, 255, 255, 0.72);
+  color: rgba(255, 255, 255, 0.85);
+  background: transparent;
+  transition: all 0.15s ease;
+}
+
+.visub-player-btn[aria-pressed='true'] .visub-player-btn-badge {
+  background: #ff0033;
+  border-color: #ff0033;
+  color: #ffffff;
+  box-shadow: 0 0 8px rgba(255, 0, 51, 0.45);
+}
+
+/* Khung phụ đề đặt trực tiếp bên trong .html5-video-player (hiển thị tốt ở cả Fullscreen) */
+#visub-overlay-container {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: 56px;
+  z-index: 59;
+  max-width: 84%;
+  width: max-content;
+  pointer-events: auto;
+  cursor: grab;
+  user-select: none;
+  text-align: center;
+  transition: bottom 0.2s ease;
+}
+
+#visub-overlay-container:active {
+  cursor: grabbing;
+}
+
+/* Tự động nhích lên khi thanh điều khiển trình phát YouTube hiện ra */
+.html5-video-player:not(.ytp-autohide) #visub-overlay-container.visub-auto-shift {
+  bottom: 72px !important;
+}
+
+#visub-subtitle-box {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 7px 14px;
+  border-radius: 8px;
+  background: rgba(12, 12, 14, 0.74);
+  backdrop-filter: blur(4px);
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.45);
+}
+
+#visub-subtitle-box:empty {
+  display: none;
+}
+
+.visub-vi-line {
+  font-family: 'Roboto', 'Segoe UI', Arial, sans-serif;
+  font-weight: 600;
+  line-height: 1.38;
+  color: #ffffff;
+  text-shadow:
+    0 1px 3px rgba(0, 0, 0, 0.9),
+    0 0 6px rgba(0, 0, 0, 0.75);
+}
+
+.visub-en-line {
+  font-family: 'Roboto', 'Segoe UI', Arial, sans-serif;
+  font-weight: 400;
+  line-height: 1.32;
+  color: #e2e8f0;
+  opacity: 0.9;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
+}
+
+.visub-status-pill {
+  font-family: 'Roboto', Arial, sans-serif;
+  font-size: 13px;
+  font-weight: 500;
+  color: #f8fafc;
+  opacity: 0.9;
+}
