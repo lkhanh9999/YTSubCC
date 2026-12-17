@@ -1,12 +1,13 @@
 {
   "manifest_version": 3,
-  "name": "ViSub - Phụ đề Tiếng Việt cho YouTube",
-  "version": "1.0.0",
-  "description": "Tích hợp phụ đề Tiếng Việt và song ngữ Anh - Việt trực tiếp vào trình phát YouTube.",
+  "name": "ViSub - Phụ đề & Lồng tiếng Tiếng Việt YouTube",
+  "version": "1.1.0",
+  "description": "Tích hợp phụ đề song ngữ và lồng tiếng Tiếng Việt trực tiếp vào trình phát YouTube.",
   "permissions": ["storage"],
   "host_permissions": [
     "https://www.youtube.com/*",
     "https://translate.googleapis.com/*",
+    "https://translate.google.com/*",
     "https://api.openai.com/*",
     "https://generativelanguage.googleapis.com/*"
   ],
@@ -17,7 +18,7 @@
   },
   "action": {
     "default_popup": "popup.html",
-    "default_title": "ViSub - Phụ đề Tiếng Việt",
+    "default_title": "ViSub - Phụ đề & Lồng tiếng Tiếng Việt",
     "default_icon": {
       "16": "icons/icon16.png",
       "48": "icons/icon48.png",
