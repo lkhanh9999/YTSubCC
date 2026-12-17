@@ -4,13 +4,19 @@
   pointer-events: none !important;
 }
 
-/* Nút VI tích hợp vào thanh điều khiển góc phải YouTube */
-.ytp-right-controls .visub-player-btn {
+/* Nút VI tích hợp vào cả giao diện YouTube cũ lẫn giao diện mới (Delhi pill) */
+.ytp-right-controls .visub-player-btn,
+.ytp-right-controls-left .visub-player-btn {
   position: relative;
   display: inline-flex !important;
   align-items: center;
   justify-content: center;
   vertical-align: top;
+  width: 40px;
+  height: 100%;
+  padding: 0;
+  margin: 0 2px;
+  cursor: pointer;
 }
 
 .visub-player-btn-badge {
@@ -45,7 +51,7 @@
   left: 50%;
   transform: translateX(-50%);
   bottom: 56px;
-  z-index: 59;
+  z-index: 2000;
   max-width: 84%;
   width: max-content;
   pointer-events: auto;
@@ -61,7 +67,7 @@
 
 /* Tự động nhích lên khi thanh điều khiển trình phát YouTube hiện ra */
 .html5-video-player:not(.ytp-autohide) #visub-overlay-container.visub-auto-shift {
-  bottom: 72px !important;
+  bottom: 78px !important;
 }
 
 #visub-subtitle-box {
