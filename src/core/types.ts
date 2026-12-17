@@ -1,5 +1,6 @@
 export type TranslationProvider = 'google' | 'gemini' | 'openai';
 export type DisplayMode = 'bilingual' | 'vi-only';
+export type DubEngine = 'google-tts' | 'webspeech' | 'openai-tts';
 
 export interface ExtensionSettings {
   enabled: boolean;
@@ -11,6 +12,13 @@ export interface ExtensionSettings {
   provider: TranslationProvider;
   apiKey: string;
   model: string;
+  dubEnabled: boolean;
+  dubEngine: DubEngine;
+  dubRate: number;
+  dubVolume: number;
+  duckOriginalAudio: boolean;
+  originalDuckVolume: number;
+  openaiTtsVoice: string;
 }
 
 export const DEFAULT_SETTINGS: ExtensionSettings = {
@@ -23,6 +31,13 @@ export const DEFAULT_SETTINGS: ExtensionSettings = {
   provider: 'google',
   apiKey: '',
   model: '',
+  dubEnabled: false,
+  dubEngine: 'google-tts',
+  dubRate: 1.15,
+  dubVolume: 1.0,
+  duckOriginalAudio: true,
+  originalDuckVolume: 0.18,
+  openaiTtsVoice: 'nova',
 };
 
 export interface RawCaptionCue {
@@ -90,6 +105,13 @@ export type BackgroundRequest =
       settings: Pick<ExtensionSettings, 'provider' | 'apiKey' | 'model'>;
     }
   | {
+      type: 'SYNTHESIZE_TTS';
+      text: string;
+      engine: DubEngine;
+      apiKey: string;
+      voice: string;
+    }
+  | {
       type: 'GET_CACHED_VIDEO';
       videoId: string;
     }
@@ -109,6 +131,8 @@ export type BackgroundResponse =
       usedFallback?: boolean;
       warning?: string;
       cues?: TranslatedCue[] | null;
+      audioBase64?: string;
+      mimeType?: string;
     }
   | {
       ok: false;
