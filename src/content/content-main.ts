@@ -61,7 +61,6 @@ function handleCapturedTimedtext(requestUrl: string, body: string): void {
     const fmt = parsedUrl.searchParams.get('fmt') ?? '';
     const videoId = parsedUrl.searchParams.get('v') || getCurrentVideoIdFromUrl();
 
-    // Chỉ lấy track gốc tiếng Anh (bỏ qua nếu đã bị dịch tlang khác)
     if (!videoId || tlang || !lang.toLowerCase().startsWith('en')) {
       return;
     }
@@ -76,7 +75,6 @@ function handleCapturedTimedtext(requestUrl: string, body: string): void {
     };
 
     const existing = capturedByVideoId.get(videoId);
-    // Ưu tiên lưu phụ đề thủ công thay vì asr nếu có cả hai
     if (!existing || existing.kind === 'asr' || kind !== 'asr') {
       capturedByVideoId.set(videoId, payload);
     }
@@ -89,6 +87,23 @@ function handleCapturedTimedtext(requestUrl: string, body: string): void {
   } catch {
     // Không làm gián đoạn trình phát YouTube
   }
+}
+
+function readXhrBodySafely(xhr: XMLHttpRequest): string {
+  try {
+    if (xhr.responseType === '' || xhr.responseType === 'text') {
+      return xhr.responseText ?? '';
+    }
+    if (xhr.responseType === 'json' && xhr.response) {
+      return JSON.stringify(xhr.response);
+    }
+    if (xhr.responseType === 'arraybuffer' && xhr.response instanceof ArrayBuffer) {
+      return new TextDecoder().decode(xhr.response);
+    }
+  } catch {
+    // Bỏ qua
+  }
+  return '';
 }
 
 function installNetworkHooks(): void {
@@ -137,8 +152,9 @@ function installNetworkHooks(): void {
     const urlStr = xhrUrls.get(this);
     if (urlStr && urlStr.includes('/api/timedtext')) {
       this.addEventListener('load', () => {
-        if (typeof this.responseText === 'string' && this.responseText.length > 0) {
-          handleCapturedTimedtext(urlStr, this.responseText);
+        const text = readXhrBodySafely(this);
+        if (text.length > 0) {
+          handleCapturedTimedtext(urlStr, text);
         }
       });
     }
@@ -152,12 +168,13 @@ function pickEnglishTrack(tracks: CaptionTrack[]): CaptionTrack | null {
   );
   if (englishTracks.length === 0) return null;
 
-  // Ưu tiên phụ đề thủ công tiếng Anh
   const manual = englishTracks.find((t) => t.kind !== 'asr');
   return manual ?? englishTracks[0];
 }
 
-function triggerYouTubeCaptionLoad(videoId: string): void {
+function triggerYouTubeCaptionLoad(videoId: string, attempt = 0): void {
+  if (getCurrentVideoIdFromUrl() !== videoId) return;
+
   const existing = capturedByVideoId.get(videoId);
   if (existing) {
     postToIsolated({
@@ -169,12 +186,30 @@ function triggerYouTubeCaptionLoad(videoId: string): void {
   }
 
   const player = document.getElementById('movie_player') as YouTubeMoviePlayer | null;
-  if (!player) return;
+  const playerResponse = player?.getPlayerResponse?.();
 
-  const playerResponse = player.getPlayerResponse?.();
-  const tracks = playerResponse?.captions?.playerCaptionsTracklistRenderer?.captionTracks ?? [];
+  // Nếu YouTube SPA chưa cập nhật playerResponse sang videoId mới, đợi thử lại
+  if (!player || playerResponse?.videoDetails?.videoId !== videoId) {
+    if (attempt < 8) {
+      window.setTimeout(() => triggerYouTubeCaptionLoad(videoId, attempt + 1), 400);
+    }
+    return;
+  }
+
+  let tracks = playerResponse?.captions?.playerCaptionsTracklistRenderer?.captionTracks ?? [];
+  if (tracks.length === 0) {
+    try {
+      player.loadModule?.('captions');
+      const optTracks = player.getOption?.('captions', 'tracklist');
+      if (Array.isArray(optTracks)) {
+        tracks = optTracks as CaptionTrack[];
+      }
+    } catch {
+      // Bỏ qua
+    }
+  }
+
   const enTrack = pickEnglishTrack(tracks);
-
   postToIsolated({
     source: PAGE_MSG_SOURCE,
     type: 'TRACK_STATUS',
@@ -189,30 +224,40 @@ function triggerYouTubeCaptionLoad(videoId: string): void {
 
   try {
     player.loadModule?.('captions');
+
+    // Bật CC của YouTube nếu đang tắt để trình phát tự sinh pot token & tải timedtext
+    const ccBtn = player.querySelector<HTMLButtonElement>('.ytp-subtitles-button');
+    if (ccBtn && ccBtn.getAttribute('aria-pressed') !== 'true') {
+      ccBtn.click();
+    }
+
     const trackOption: Record<string, string> = {
       languageCode: enTrack.languageCode ?? 'en',
     };
     if (enTrack.vssId) trackOption.vssId = enTrack.vssId;
     if (enTrack.kind) trackOption.kind = enTrack.kind;
 
-    player.setOption?.('captions', 'track', trackOption);
-
-    // Nếu sau 1.5s vẫn chưa bắt được (do player chưa reload track), thử toggle lại 1 lần
     window.setTimeout(() => {
-      if (!capturedByVideoId.has(videoId)) {
-        player.setOption?.('captions', 'track', {});
-        window.setTimeout(() => {
-          player.setOption?.('captions', 'track', trackOption);
-        }, 120);
+      if (capturedByVideoId.has(videoId) || getCurrentVideoIdFromUrl() !== videoId) return;
+      player.setOption?.('captions', 'track', trackOption);
+    }, 150);
+
+    // Fallback: thử fetch trực tiếp baseUrl nếu sau 1.8s chưa bắt được request từ player
+    window.setTimeout(() => {
+      if (capturedByVideoId.has(videoId) || getCurrentVideoIdFromUrl() !== videoId) return;
+      if (enTrack.baseUrl) {
+        const targetUrl = enTrack.baseUrl.includes('fmt=')
+          ? enTrack.baseUrl
+          : `${enTrack.baseUrl}&fmt=json3`;
+        void window.fetch(targetUrl, { credentials: 'include' }).catch(() => undefined);
       }
-    }, 1500);
+    }, 1800);
   } catch {
-    // Fallback sang baseUrl trực tiếp nếu player chặn API
     if (enTrack.baseUrl) {
       const targetUrl = enTrack.baseUrl.includes('fmt=')
         ? enTrack.baseUrl
         : `${enTrack.baseUrl}&fmt=json3`;
-      void window.fetch(targetUrl).catch(() => undefined);
+      void window.fetch(targetUrl, { credentials: 'include' }).catch(() => undefined);
     }
   }
 }
