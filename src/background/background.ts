@@ -3,11 +3,86 @@ import type {
   BackgroundRequest,
   BackgroundResponse,
   CachedVideoSubtitles,
+  DubEngine,
   TranslatedCue,
 } from '../core/types';
 
 const CACHE_PREFIX = 'visub_cache_';
 const MAX_CACHED_VIDEOS = 25;
+
+function arrayBufferToBase64(buffer: ArrayBuffer): string {
+  const bytes = new Uint8Array(buffer);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary);
+}
+
+async function fetchGoogleTtsAudio(text: string): Promise<{ audioBase64: string; mimeType: string }> {
+  const url =
+    'https://translate.google.com/translate_tts' +
+    `?ie=UTF-8&client=tw-ob&tl=vi&q=${encodeURIComponent(text)}`;
+
+  const res = await fetch(url, { method: 'GET' });
+  if (!res.ok) {
+    throw new Error(`Google TTS HTTP ${res.status}`);
+  }
+  const buf = await res.arrayBuffer();
+  if (buf.byteLength === 0) {
+    throw new Error('Google TTS trả về audio rỗng');
+  }
+  return {
+    audioBase64: arrayBufferToBase64(buf),
+    mimeType: 'audio/mpeg',
+  };
+}
+
+async function fetchOpenAiTtsAudio(
+  text: string,
+  apiKey: string,
+  voice: string,
+): Promise<{ audioBase64: string; mimeType: string }> {
+  const res = await fetch('https://api.openai.com/v1/audio/speech', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${apiKey.trim()}`,
+    },
+    body: JSON.stringify({
+      model: 'tts-1',
+      voice: voice.trim() || 'nova',
+      input: text,
+      response_format: 'mp3',
+    }),
+  });
+
+  if (!res.ok) {
+    throw new Error(`OpenAI TTS HTTP ${res.status}`);
+  }
+
+  const buf = await res.arrayBuffer();
+  return {
+    audioBase64: arrayBufferToBase64(buf),
+    mimeType: 'audio/mpeg',
+  };
+}
+
+async function synthesizeTts(
+  text: string,
+  engine: DubEngine,
+  apiKey: string,
+  voice: string,
+): Promise<{ audioBase64: string; mimeType: string }> {
+  if (engine === 'openai-tts' && apiKey.trim()) {
+    try {
+      return await fetchOpenAiTtsAudio(text, apiKey, voice);
+    } catch {
+      return fetchGoogleTtsAudio(text);
+    }
+  }
+  return fetchGoogleTtsAudio(text);
+}
 
 async function getCachedVideo(videoId: string): Promise<TranslatedCue[] | null> {
   const key = `${CACHE_PREFIX}${videoId}`;
@@ -28,7 +103,6 @@ async function setCachedVideo(videoId: string, cues: TranslatedCue[]): Promise<v
   };
   await chrome.storage.local.set({ [key]: entry });
 
-  // Dọn dẹp cache cũ theo LRU để không đầy storage
   const all = await chrome.storage.local.get(null);
   const cacheEntries: Array<{ key: string; updatedAt: number }> = [];
 
@@ -70,6 +144,14 @@ async function handleMessage(msg: BackgroundRequest): Promise<BackgroundResponse
         translations: result.translations,
         usedFallback: result.usedFallback,
         warning: result.warning,
+      };
+    }
+    case 'SYNTHESIZE_TTS': {
+      const audio = await synthesizeTts(msg.text, msg.engine, msg.apiKey, msg.voice);
+      return {
+        ok: true,
+        audioBase64: audio.audioBase64,
+        mimeType: audio.mimeType,
       };
     }
     case 'GET_CACHED_VIDEO': {
