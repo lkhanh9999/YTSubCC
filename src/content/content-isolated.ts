@@ -11,6 +11,7 @@ import {
   type TimedtextCapturedPayload,
   type TranslatedCue,
 } from '../core/types';
+import { DubbingController } from './dubbing-controller';
 
 const CHUNK_SIZE = 10;
 
@@ -27,6 +28,8 @@ let hasCustomBottom = false;
 let overlayEl: HTMLDivElement | null = null;
 let subtitleBoxEl: HTMLDivElement | null = null;
 let playerBtnEl: HTMLButtonElement | null = null;
+let dubBtnEl: HTMLButtonElement | null = null;
+let boundVideoEl: HTMLVideoElement | null = null;
 let domCaptionObserver: MutationObserver | null = null;
 const liveDomCache = new Map<string, string>();
 let lastLiveEn = '';
@@ -35,8 +38,14 @@ function sendBgMessage(msg: BackgroundRequest): Promise<BackgroundResponse> {
   return chrome.runtime.sendMessage(msg);
 }
 
+const dubbingController = new DubbingController(sendBgMessage);
+
 function postToMain(msg: IsolatedToMainMessage): void {
   window.postMessage(msg, '*');
+}
+
+function isPipelineActive(): boolean {
+  return settings.enabled || settings.dubEnabled;
 }
 
 function extractVideoId(): string {
@@ -69,6 +78,16 @@ function getVideoElement(): HTMLVideoElement | null {
   );
 }
 
+function bindVideoListeners(): void {
+  const video = getVideoElement();
+  if (!video || video === boundVideoEl) return;
+
+  boundVideoEl = video;
+  video.addEventListener('seeked', () => dubbingController.onSeek());
+  video.addEventListener('pause', () => dubbingController.stop());
+  video.addEventListener('ended', () => dubbingController.stop());
+}
+
 async function loadSettings(): Promise<void> {
   const stored = await chrome.storage.sync.get(DEFAULT_SETTINGS);
   settings = { ...DEFAULT_SETTINGS, ...(stored as Partial<ExtensionSettings>) };
@@ -77,7 +96,7 @@ async function loadSettings(): Promise<void> {
 function applyStylesAndClasses(): void {
   const player = getPlayerElement();
   if (player) {
-    const shouldHideNative = settings.enabled && settings.hideNativeCaptions;
+    const shouldHideNative = isPipelineActive() && settings.hideNativeCaptions;
     player.classList.toggle('visub-hide-native-cc', shouldHideNative);
   }
 
@@ -86,6 +105,13 @@ function applyStylesAndClasses(): void {
     playerBtnEl.title = settings.enabled
       ? 'Tắt phụ đề Tiếng Việt (ViSub)'
       : 'Bật phụ đề Tiếng Việt (ViSub)';
+  }
+
+  if (dubBtnEl) {
+    dubBtnEl.setAttribute('aria-pressed', String(settings.dubEnabled));
+    dubBtnEl.title = settings.dubEnabled
+      ? 'Tắt lồng tiếng Tiếng Việt'
+      : 'Bật lồng tiếng Tiếng Việt';
   }
 
   if (overlayEl) {
@@ -100,19 +126,39 @@ function applyStylesAndClasses(): void {
     subtitleBoxEl.style.background = `rgba(12, 12, 14, ${settings.bgOpacity})`;
   }
 
+  if (!settings.dubEnabled) {
+    dubbingController.stop();
+  }
+
   lastRenderedKey = '';
   renderCurrentSubtitle();
 }
 
-function injectPlayerButton(): boolean {
-  const existing = document.getElementById('visub-player-toggle-btn') as HTMLButtonElement | null;
-  if (existing && existing.isConnected) {
-    playerBtnEl = existing;
-    return false;
-  }
+function createSpeakerSvg(): SVGSVGElement {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  const path = document.createElementNS(ns, 'path');
+  path.setAttribute(
+    'd',
+    'M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z',
+  );
+  svg.appendChild(path);
+  return svg;
+}
 
+function injectPlayerButtons(): boolean {
   const player = getPlayerElement();
   if (!player) return false;
+
+  const existingVi = document.getElementById('visub-player-toggle-btn') as HTMLButtonElement | null;
+  const existingDub = document.getElementById('visub-dub-toggle-btn') as HTMLButtonElement | null;
+
+  if (existingVi?.isConnected && existingDub?.isConnected) {
+    playerBtnEl = existingVi;
+    dubBtnEl = existingDub;
+    return false;
+  }
 
   const ccBtn = player.querySelector<HTMLElement>('.ytp-subtitles-button');
   const host =
@@ -122,34 +168,77 @@ function injectPlayerButton(): boolean {
 
   if (!host) return false;
 
-  const btn = document.createElement('button');
-  btn.id = 'visub-player-toggle-btn';
-  btn.type = 'button';
-  btn.className = 'ytp-button visub-player-btn';
-  btn.setAttribute('aria-label', 'Phụ đề Tiếng Việt ViSub');
-  btn.setAttribute('aria-pressed', String(settings.enabled));
+  let changed = false;
 
-  const badge = document.createElement('span');
-  badge.className = 'visub-player-btn-badge';
-  badge.textContent = 'VI';
-  btn.appendChild(badge);
+  if (!existingVi || !existingVi.isConnected) {
+    const btn = document.createElement('button');
+    btn.id = 'visub-player-toggle-btn';
+    btn.type = 'button';
+    btn.className = 'ytp-button visub-player-btn';
+    btn.setAttribute('aria-label', 'Phụ đề Tiếng Việt ViSub');
+    btn.setAttribute('aria-pressed', String(settings.enabled));
 
-  btn.addEventListener('click', (e) => {
-    e.stopPropagation();
-    const nextEnabled = !settings.enabled;
-    settings.enabled = nextEnabled;
-    void chrome.storage.sync.set({ enabled: nextEnabled });
-    applyStylesAndClasses();
-  });
+    const badge = document.createElement('span');
+    badge.className = 'visub-player-btn-badge';
+    badge.textContent = 'VI';
+    btn.appendChild(badge);
 
-  if (ccBtn && ccBtn.parentElement === host) {
-    host.insertBefore(btn, ccBtn);
-  } else {
-    host.prepend(btn);
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const nextEnabled = !settings.enabled;
+      settings.enabled = nextEnabled;
+      void chrome.storage.sync.set({ enabled: nextEnabled });
+      applyStylesAndClasses();
+      if (nextEnabled && cues.length === 0) {
+        void initForCurrentVideo();
+      }
+    });
+
+    if (ccBtn && ccBtn.parentElement === host) {
+      host.insertBefore(btn, ccBtn);
+    } else {
+      host.prepend(btn);
+    }
+
+    playerBtnEl = btn;
+    changed = true;
   }
 
-  playerBtnEl = btn;
-  return true;
+  if (!existingDub || !existingDub.isConnected) {
+    const dubBtn = document.createElement('button');
+    dubBtn.id = 'visub-dub-toggle-btn';
+    dubBtn.type = 'button';
+    dubBtn.className = 'ytp-button visub-player-btn';
+    dubBtn.setAttribute('aria-label', 'Lồng tiếng Tiếng Việt');
+    dubBtn.setAttribute('aria-pressed', String(settings.dubEnabled));
+
+    const dubBadge = document.createElement('span');
+    dubBadge.className = 'visub-dub-btn-badge';
+    dubBadge.appendChild(createSpeakerSvg());
+    dubBtn.appendChild(dubBadge);
+
+    dubBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const nextDub = !settings.dubEnabled;
+      settings.dubEnabled = nextDub;
+      void chrome.storage.sync.set({ dubEnabled: nextDub });
+      applyStylesAndClasses();
+      if (nextDub && cues.length === 0) {
+        void initForCurrentVideo();
+      }
+    });
+
+    if (ccBtn && ccBtn.parentElement === host) {
+      host.insertBefore(dubBtn, ccBtn);
+    } else {
+      host.prepend(dubBtn);
+    }
+
+    dubBtnEl = dubBtn;
+    changed = true;
+  }
+
+  return changed;
 }
 
 function injectOverlay(): boolean {
@@ -331,6 +420,7 @@ async function translateAllCuesProgressively(videoId: string, token: number): Pr
         statusMessage = '';
         lastRenderedKey = '';
         renderCurrentSubtitle();
+        dubbingController.sync(getVideoElement(), cues, settings);
       } else if (!response.ok) {
         lastError = response.error;
       }
@@ -377,7 +467,7 @@ function setupLiveDomFallbackObserver(): void {
   if (!player) return;
 
   domCaptionObserver = new MutationObserver(() => {
-    if (!settings.enabled || cues.length > 0) return;
+    if (!isPipelineActive() || cues.length > 0) return;
 
     const segments = player.querySelectorAll<HTMLElement>('.ytp-caption-segment');
     if (segments.length === 0) return;
@@ -430,12 +520,14 @@ function startSyncLoop(): void {
     window.clearInterval(syncTimerId);
   }
   syncTimerId = window.setInterval(() => {
-    const btnCreated = injectPlayerButton();
+    const btnCreated = injectPlayerButtons();
     const overlayCreated = injectOverlay();
+    bindVideoListeners();
     if (btnCreated || overlayCreated) {
       applyStylesAndClasses();
     }
     renderCurrentSubtitle();
+    dubbingController.sync(getVideoElement(), cues, settings);
   }, 150);
 }
 
@@ -446,6 +538,7 @@ async function initForCurrentVideo(): Promise<void> {
     cues = [];
     statusMessage = '';
     lastRenderedKey = '';
+    dubbingController.resetForNewVideo();
     renderLines('', '');
     return;
   }
@@ -460,12 +553,19 @@ async function initForCurrentVideo(): Promise<void> {
   cues = [];
   lastLiveEn = '';
   liveDomCache.clear();
+  dubbingController.resetForNewVideo();
   statusMessage = settings.enabled ? 'Đang lấy phụ đề tiếng Anh...' : '';
   lastRenderedKey = '';
 
-  injectPlayerButton();
+  injectPlayerButtons();
   injectOverlay();
+  bindVideoListeners();
   applyStylesAndClasses();
+
+  if (!isPipelineActive()) {
+    return;
+  }
+
   setupLiveDomFallbackObserver();
 
   try {
@@ -479,6 +579,7 @@ async function initForCurrentVideo(): Promise<void> {
       statusMessage = '';
       lastRenderedKey = '';
       renderCurrentSubtitle();
+      dubbingController.sync(getVideoElement(), cues, settings);
       return;
     }
   } catch {
@@ -528,12 +629,19 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
     (updated as Record<string, unknown>)[k] = change.newValue;
   }
   const providerChanged = 'provider' in updated || 'apiKey' in updated || 'model' in updated;
+  const wasInactive = !isPipelineActive();
   settings = { ...settings, ...updated };
   applyStylesAndClasses();
+
+  if (wasInactive && isPipelineActive() && currentVideoId && cues.length === 0) {
+    void initForCurrentVideo();
+    return;
+  }
 
   if (providerChanged && currentVideoId && cues.length > 0) {
     cues = cues.map((c) => ({ ...c, viText: '' }));
     generationToken += 1;
+    dubbingController.resetForNewVideo();
     void translateAllCuesProgressively(currentVideoId, generationToken);
   }
 });
