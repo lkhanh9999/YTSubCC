@@ -12,7 +12,7 @@ import {
   type TranslatedCue,
 } from '../core/types';
 
-const CHUNK_SIZE = 18;
+const CHUNK_SIZE = 10;
 
 let settings: ExtensionSettings = { ...DEFAULT_SETTINGS };
 let currentVideoId = '';
@@ -55,11 +55,18 @@ function extractVideoId(): string {
 }
 
 function getPlayerElement(): HTMLElement | null {
-  return document.getElementById('movie_player');
+  return (
+    document.querySelector<HTMLElement>('#movie_player.html5-video-player') ??
+    document.getElementById('movie_player') ??
+    document.querySelector<HTMLElement>('.html5-video-player')
+  );
 }
 
 function getVideoElement(): HTMLVideoElement | null {
-  return document.querySelector<HTMLVideoElement>('#movie_player video.html5-main-video');
+  return (
+    document.querySelector<HTMLVideoElement>('#movie_player video.html5-main-video') ??
+    document.querySelector<HTMLVideoElement>('video.html5-main-video')
+  );
 }
 
 async function loadSettings(): Promise<void> {
@@ -97,15 +104,23 @@ function applyStylesAndClasses(): void {
   renderCurrentSubtitle();
 }
 
-function injectPlayerButton(): void {
-  const rightControls = document.querySelector<HTMLElement>('.ytp-right-controls');
-  if (!rightControls) return;
-
+function injectPlayerButton(): boolean {
   const existing = document.getElementById('visub-player-toggle-btn') as HTMLButtonElement | null;
-  if (existing) {
+  if (existing && existing.isConnected) {
     playerBtnEl = existing;
-    return;
+    return false;
   }
+
+  const player = getPlayerElement();
+  if (!player) return false;
+
+  const ccBtn = player.querySelector<HTMLElement>('.ytp-subtitles-button');
+  const host =
+    ccBtn?.parentElement ??
+    player.querySelector<HTMLElement>('.ytp-right-controls-left') ??
+    player.querySelector<HTMLElement>('.ytp-right-controls');
+
+  if (!host) return false;
 
   const btn = document.createElement('button');
   btn.id = 'visub-player-toggle-btn';
@@ -119,34 +134,36 @@ function injectPlayerButton(): void {
   badge.textContent = 'VI';
   btn.appendChild(badge);
 
-  btn.addEventListener('click', () => {
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation();
     const nextEnabled = !settings.enabled;
     settings.enabled = nextEnabled;
     void chrome.storage.sync.set({ enabled: nextEnabled });
     applyStylesAndClasses();
   });
 
-  // Chèn trước nút CC gốc nếu tìm thấy
-  const ccBtn = rightControls.querySelector('.ytp-subtitles-button');
-  if (ccBtn) {
-    rightControls.insertBefore(btn, ccBtn);
+  if (ccBtn && ccBtn.parentElement === host) {
+    host.insertBefore(btn, ccBtn);
   } else {
-    rightControls.prepend(btn);
+    host.prepend(btn);
   }
 
   playerBtnEl = btn;
+  return true;
 }
 
-function injectOverlay(): void {
+function injectOverlay(): boolean {
   const player = getPlayerElement();
-  if (!player) return;
+  if (!player) return false;
 
   const existing = document.getElementById('visub-overlay-container') as HTMLDivElement | null;
-  if (existing) {
+  if (existing && existing.isConnected && existing.parentElement === player) {
     overlayEl = existing;
     subtitleBoxEl = document.getElementById('visub-subtitle-box') as HTMLDivElement | null;
-    return;
+    return false;
   }
+
+  existing?.remove();
 
   const container = document.createElement('div');
   container.id = 'visub-overlay-container';
@@ -156,7 +173,6 @@ function injectOverlay(): void {
   box.id = 'visub-subtitle-box';
   container.appendChild(box);
 
-  // Kéo thả vị trí phụ đề trực tiếp trên trình phát
   let isDragging = false;
   let startX = 0;
   let startY = 0;
@@ -201,6 +217,7 @@ function injectOverlay(): void {
   player.appendChild(container);
   overlayEl = container;
   subtitleBoxEl = box;
+  return true;
 }
 
 function renderLines(viText: string, enText: string, status?: string): void {
@@ -267,10 +284,7 @@ function renderCurrentSubtitle(): void {
   renderLines(viDisplay, active.enText);
 }
 
-async function translateAllCuesProgressively(
-  videoId: string,
-  token: number,
-): Promise<void> {
+async function translateAllCuesProgressively(videoId: string, token: number): Promise<void> {
   if (cues.length === 0) return;
 
   const video = getVideoElement();
@@ -280,6 +294,8 @@ async function translateAllCuesProgressively(
 
   statusMessage = 'Đang dịch phụ đề sang Tiếng Việt...';
   renderCurrentSubtitle();
+
+  let lastError = '';
 
   for (const offset of offsets) {
     if (token !== generationToken || videoId !== currentVideoId) {
@@ -315,13 +331,15 @@ async function translateAllCuesProgressively(
         statusMessage = '';
         lastRenderedKey = '';
         renderCurrentSubtitle();
+      } else if (!response.ok) {
+        lastError = response.error;
       }
-    } catch {
-      // Tiếp tục thử batch tiếp theo
+    } catch (err) {
+      lastError = err instanceof Error ? err.message : 'Lỗi kết nối dịch';
     }
   }
 
-  statusMessage = '';
+  statusMessage = lastError && cues.every((c) => !c.viText) ? `Lỗi dịch: ${lastError}` : '';
   if (token === generationToken && videoId === currentVideoId) {
     const completed = cues.every((c) => Boolean(c.viText));
     if (completed) {
@@ -412,11 +430,13 @@ function startSyncLoop(): void {
     window.clearInterval(syncTimerId);
   }
   syncTimerId = window.setInterval(() => {
-    injectPlayerButton();
-    injectOverlay();
-    applyStylesAndClasses();
+    const btnCreated = injectPlayerButton();
+    const overlayCreated = injectOverlay();
+    if (btnCreated || overlayCreated) {
+      applyStylesAndClasses();
+    }
     renderCurrentSubtitle();
-  }, 120);
+  }, 150);
 }
 
 async function initForCurrentVideo(): Promise<void> {
@@ -440,7 +460,7 @@ async function initForCurrentVideo(): Promise<void> {
   cues = [];
   lastLiveEn = '';
   liveDomCache.clear();
-  statusMessage = settings.enabled ? 'Đang tìm phụ đề tiếng Anh...' : '';
+  statusMessage = settings.enabled ? 'Đang lấy phụ đề tiếng Anh...' : '';
   lastRenderedKey = '';
 
   injectPlayerButton();
@@ -448,7 +468,6 @@ async function initForCurrentVideo(): Promise<void> {
   applyStylesAndClasses();
   setupLiveDomFallbackObserver();
 
-  // Kiểm tra cache trước
   try {
     const cacheRes = await sendBgMessage({
       type: 'GET_CACHED_VIDEO',
@@ -466,7 +485,6 @@ async function initForCurrentVideo(): Promise<void> {
     // Bỏ qua lỗi đọc cache
   }
 
-  // Yêu cầu MAIN world kích hoạt & bắt timedtext từ YouTube player
   postToMain({
     source: PAGE_MSG_SOURCE,
     type: 'REQUEST_TRACK_FETCH',
@@ -478,7 +496,7 @@ async function initForCurrentVideo(): Promise<void> {
       statusMessage = '';
       renderCurrentSubtitle();
     }
-  }, 4500);
+  }, 6000);
 }
 
 window.addEventListener('message', (event: MessageEvent<MainToIsolatedMessage>) => {
@@ -509,8 +527,7 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
   for (const [k, change] of Object.entries(changes)) {
     (updated as Record<string, unknown>)[k] = change.newValue;
   }
-  const providerChanged =
-    'provider' in updated || 'apiKey' in updated || 'model' in updated;
+  const providerChanged = 'provider' in updated || 'apiKey' in updated || 'model' in updated;
   settings = { ...settings, ...updated };
   applyStylesAndClasses();
 
