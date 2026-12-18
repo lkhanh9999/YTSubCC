@@ -3,6 +3,7 @@ import {
   type DisplayMode,
   type DubEngine,
   type ExtensionSettings,
+  type PaceStatus,
   type TranslationProvider,
 } from '../core/types';
 
@@ -10,6 +11,39 @@ function byId<T extends HTMLElement>(id: string): T {
   const el = document.getElementById(id);
   if (!el) throw new Error(`Missing element #${id}`);
   return el as T;
+}
+
+interface PaceQueryResponse {
+  ok?: boolean;
+  pace?: PaceStatus;
+}
+
+async function refreshLivePaceBox(
+  box: HTMLDivElement,
+  autoEnabled: boolean,
+): Promise<void> {
+  if (!autoEnabled) {
+    box.textContent = 'Đang tắt tự nhận diện (dùng tốc độ cố định bên dưới).';
+    return;
+  }
+
+  try {
+    const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
+    const tabId = tabs[0]?.id;
+    if (typeof tabId !== 'number') return;
+
+    const res = (await chrome.tabs.sendMessage(tabId, {
+      type: 'GET_PACE_STATUS',
+    })) as PaceQueryResponse | undefined;
+
+    if (res?.ok && res.pace) {
+      const p = res.pace;
+      box.textContent =
+        `Người nói: ~${p.wpm} từ/phút (${p.label}) • Đang đọc: ${p.lastAppliedRate.toFixed(2)}x`;
+    }
+  } catch {
+    box.textContent = 'Mở video YouTube để tự động đo tốc độ người nói.';
+  }
 }
 
 async function initPopup(): Promise<void> {
@@ -23,6 +57,8 @@ async function initPopup(): Promise<void> {
 
   const dubEnabledInput = byId<HTMLInputElement>('dubEnabled');
   const dubEngineSelect = byId<HTMLSelectElement>('dubEngine');
+  const autoMatchInput = byId<HTMLInputElement>('autoMatchSpeakerPace');
+  const paceLiveBox = byId<HTMLDivElement>('paceLiveBox');
   const dubRateInput = byId<HTMLInputElement>('dubRate');
   const dubRateValue = byId<HTMLSpanElement>('dubRateValue');
   const dubVolumeInput = byId<HTMLInputElement>('dubVolume');
@@ -56,6 +92,7 @@ async function initPopup(): Promise<void> {
 
   dubEnabledInput.checked = stored.dubEnabled;
   dubEngineSelect.value = stored.dubEngine;
+  autoMatchInput.checked = stored.autoMatchSpeakerPace;
   dubRateInput.value = String(stored.dubRate);
   dubRateValue.textContent = `${stored.dubRate.toFixed(2)}x`;
   dubVolumeInput.value = String(Math.round(stored.dubVolume * 100));
@@ -115,6 +152,11 @@ async function initPopup(): Promise<void> {
     savePartial({ dubEngine: dubEngineSelect.value as DubEngine });
   });
 
+  autoMatchInput.addEventListener('change', () => {
+    savePartial({ autoMatchSpeakerPace: autoMatchInput.checked });
+    void refreshLivePaceBox(paceLiveBox, autoMatchInput.checked);
+  });
+
   dubRateInput.addEventListener('input', () => {
     const rate = Number(dubRateInput.value);
     dubRateValue.textContent = `${rate.toFixed(2)}x`;
@@ -154,6 +196,11 @@ async function initPopup(): Promise<void> {
       statusText.textContent = 'Đã xóa toàn bộ bộ nhớ đệm phụ đề';
     });
   });
+
+  void refreshLivePaceBox(paceLiveBox, autoMatchInput.checked);
+  window.setInterval(() => {
+    void refreshLivePaceBox(paceLiveBox, autoMatchInput.checked);
+  }, 1000);
 }
 
 void initPopup();
