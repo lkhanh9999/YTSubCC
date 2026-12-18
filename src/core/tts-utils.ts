@@ -5,6 +5,44 @@ export interface VoiceDescriptor {
 }
 
 /**
+ * Loại bỏ các ký hiệu không phải lời nói như [Music], (music), ♪, Âm nhạc, >>, <<
+ * trước khi đưa vào bộ đọc lồng tiếng.
+ */
+export function sanitizeTextForDubbing(viText: string, enText?: string): string {
+  if (!viText.trim()) return '';
+
+  if (enText) {
+    const enStripped = enText.replace(
+      /(\[\s*music\s*\]|\(\s*music\s*\)|[♪♫]|>{2,}|<{2,}|^[><]+(?=\s|$))/gi,
+      '',
+    );
+    if (!/[\p{L}\p{N}]/u.test(enStripped)) {
+      return '';
+    }
+  }
+
+  const cleaned = viText
+    .replace(
+      /(\[\s*(?:music|âm\s*nhạc|nhạc|tiếng\s*nhạc)\s*\]|\(\s*(?:music|âm\s*nhạc|nhạc|tiếng\s*nhạc)\s*\)|[♪♫]|>{2,}|<{2,}|^[><]+(?=\s|$))/gi,
+      ' ',
+    )
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  if (!cleaned) return '';
+
+  const bare = cleaned
+    .replace(/^[\s.,:;!?[\]()'"-]+|[\s.,:;!?[\]()'"-]+$/g, '')
+    .toLowerCase();
+
+  if (bare === 'âm nhạc' || bare === 'nhạc' || bare === 'tiếng nhạc' || bare === 'music') {
+    return '';
+  }
+
+  return cleaned;
+}
+
+/**
  * Tách câu Tiếng Việt dài thành các đoạn <= maxLen ký tự tại dấu câu/khoảng trắng
  * để tương thích giới hạn 200 ký tự của Google Translate TTS.
  */
