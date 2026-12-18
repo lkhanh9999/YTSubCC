@@ -83,8 +83,8 @@ export function splitTextForTts(text: string, maxLen = 180): string[] {
 }
 
 /**
- * Điều chỉnh nhẹ tốc độ đọc để câu Tiếng Việt khớp với khoảng thời gian cue
- * mà không bị quá nhanh hoặc quá chói tai.
+ * Điều chỉnh tốc độ đọc dựa trên tốc độ thực tế của Tiếng Việt (~11.8 ký tự/giây ở 1.0x)
+ * và khoảng thời gian còn lại để giọng đọc luôn bám sát phụ đề trên màn hình.
  */
 export function computeAdaptiveRate(
   baseRate: number,
@@ -95,9 +95,8 @@ export function computeAdaptiveRate(
   const charCount = text.trim().length;
   if (charCount === 0 || durationMs <= 0) return safeBase;
 
-  // Trung bình tiếng Việt đọc rõ ràng khoảng ~14.5 ký tự/giây ở tốc độ 1.0x
-  const estimatedMsAt1x = (charCount / 14.5) * 1000;
-  const targetDurationMs = Math.max(900, durationMs - 150);
+  const estimatedMsAt1x = (charCount / 11.8) * 1000;
+  const targetDurationMs = Math.max(650, durationMs - 150);
   const neededRate = estimatedMsAt1x / targetDurationMs;
 
   const blended = Math.max(safeBase, Math.min(neededRate, safeBase + 0.35));
