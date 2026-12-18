@@ -179,9 +179,9 @@ export class DubbingController {
   ): number {
     const nowMs = Math.round(video.currentTime * 1000);
     const playbackSpeed = Math.max(0.5, video.playbackRate || 1);
-    const remainingMs = Math.max(600, (cue.endMs - nowMs) / playbackSpeed);
+    const remainingMs = Math.max(550, (cue.endMs - nowMs) / playbackSpeed);
     const effectiveBase = settings.dubRate * Math.max(1, playbackSpeed);
-    return computeAdaptiveRate(effectiveBase, text, remainingMs);
+    return computeAdaptiveRate(effectiveBase, text, remainingMs, 1.0, 2.25);
   }
 
   private playAudioChunk(dataUrl: string, rate: number, volume: number, token: number): Promise<void> {
@@ -303,7 +303,6 @@ export class DubbingController {
         );
         if (token !== this.speakToken) break;
 
-        // Tính lại tốc độ theo thời gian còn lại thực tế ngay sau khi tải xong MP3
         const rate = this.computeCurrentRate(video, cue, text, settings);
         if (dataUrl) {
           await this.playAudioChunk(dataUrl, rate, settings.dubVolume, token);
@@ -326,6 +325,8 @@ export class DubbingController {
         !sanitizeTextForDubbing(cues[nextIdx]?.viText ?? '', cues[nextIdx]?.enText)
       ) {
         this.restoreVideoVolume();
+      } else {
+        this.sync(video, cues, settings);
       }
     }
   }
@@ -342,12 +343,25 @@ export class DubbingController {
       return;
     }
 
-    if (this.isSpeaking || cues.length === 0) {
+    if (cues.length === 0) {
       return;
     }
 
     const timeMs = Math.round(video.currentTime * 1000);
     const activeIdx = findActiveCueIndex(cues, timeMs);
+
+    if (this.isSpeaking) {
+      const prevCue = this.lastSpokenCueIndex >= 0 ? cues[this.lastSpokenCueIndex] : undefined;
+      if (
+        prevCue &&
+        activeIdx > this.lastSpokenCueIndex &&
+        timeMs > prevCue.endMs + 650
+      ) {
+        this.stop();
+      } else {
+        return;
+      }
+    }
 
     if (activeIdx === -1 || activeIdx === this.lastSpokenCueIndex) {
       if (this.isDucked) {
