@@ -1,3 +1,4 @@
+import { SpeechRateTracker } from '../core/speech-rate-tracker';
 import { findActiveCueIndex } from '../core/subtitle-sync';
 import {
   computeAdaptiveRate,
@@ -10,6 +11,7 @@ import type {
   BackgroundResponse,
   DubEngine,
   ExtensionSettings,
+  PaceStatus,
   TranslatedCue,
 } from '../core/types';
 
@@ -17,6 +19,7 @@ type SendBgFn = (msg: BackgroundRequest) => Promise<BackgroundResponse>;
 
 export class DubbingController {
   private readonly sendBg: SendBgFn;
+  private readonly paceTracker = new SpeechRateTracker();
   private isSpeaking = false;
   private lastSpokenCueIndex = -1;
   private speakToken = 0;
@@ -45,10 +48,22 @@ export class DubbingController {
     window.speechSynthesis.addEventListener('voiceschanged', refresh);
   }
 
+  public getPaceStatus(settings: ExtensionSettings): PaceStatus {
+    const status = this.paceTracker.getStatus();
+    if (!settings.dubEnabled) {
+      return {
+        ...status,
+        lastAppliedRate: settings.dubRate,
+      };
+    }
+    return status;
+  }
+
   public resetForNewVideo(): void {
     this.stop();
     this.lastSpokenCueIndex = -1;
     this.audioCache.clear();
+    this.paceTracker.resetForNewVideo();
   }
 
   public stop(): void {
@@ -84,6 +99,7 @@ export class DubbingController {
   public onSeek(): void {
     this.stop();
     this.lastSpokenCueIndex = -1;
+    this.paceTracker.resetWindowOnSeek();
   }
 
   private applyDucking(video: HTMLVideoElement, settings: ExtensionSettings): void {
@@ -180,8 +196,15 @@ export class DubbingController {
     const nowMs = Math.round(video.currentTime * 1000);
     const playbackSpeed = Math.max(0.5, video.playbackRate || 1);
     const remainingMs = Math.max(600, (cue.endMs - nowMs) / playbackSpeed);
-    const effectiveBase = settings.dubRate * Math.max(1, playbackSpeed);
-    return computeAdaptiveRate(effectiveBase, text, remainingMs, 0.75, 1.95);
+
+    const speakerAwareBase = this.paceTracker.getEffectiveBaseRate(
+      settings.dubRate,
+      settings.autoMatchSpeakerPace,
+    );
+    const effectiveBase = speakerAwareBase * Math.max(1, playbackSpeed);
+    const rate = computeAdaptiveRate(effectiveBase, text, remainingMs, 0.75, 1.95);
+    this.paceTracker.setLastAppliedRate(rate);
+    return rate;
   }
 
   private playAudioChunk(dataUrl: string, rate: number, volume: number, token: number): Promise<void> {
@@ -283,17 +306,20 @@ export class DubbingController {
       return;
     }
 
+    this.paceTracker.updateFromCueWindow(cues, cueIdx);
     this.applyDucking(video, settings);
     this.prefetchAhead(cues, cueIdx, settings);
 
     const chunks = splitTextForTts(text);
+    const speakStartAt = performance.now();
+    let lastRateUsed = settings.dubRate;
 
     for (const chunk of chunks) {
       if (token !== this.speakToken) break;
 
       if (settings.dubEngine === 'webspeech') {
-        const rate = this.computeCurrentRate(video, cue, text, settings);
-        await this.speakWebSpeechChunk(chunk, rate, settings.dubVolume, token);
+        lastRateUsed = this.computeCurrentRate(video, cue, text, settings);
+        await this.speakWebSpeechChunk(chunk, lastRateUsed, settings.dubVolume, token);
       } else {
         const dataUrl = await this.getAudioDataUrl(
           chunk,
@@ -303,16 +329,21 @@ export class DubbingController {
         );
         if (token !== this.speakToken) break;
 
-        const rate = this.computeCurrentRate(video, cue, text, settings);
+        lastRateUsed = this.computeCurrentRate(video, cue, text, settings);
         if (dataUrl) {
-          await this.playAudioChunk(dataUrl, rate, settings.dubVolume, token);
+          await this.playAudioChunk(dataUrl, lastRateUsed, settings.dubVolume, token);
         } else {
-          await this.speakWebSpeechChunk(chunk, rate, settings.dubVolume, token);
+          await this.speakWebSpeechChunk(chunk, lastRateUsed, settings.dubVolume, token);
         }
       }
     }
 
     if (token === this.speakToken) {
+      const actualElapsedMs = performance.now() - speakStartAt;
+      if (settings.autoMatchSpeakerPace && chunks.length === 1) {
+        this.paceTracker.recordActualPlayback(text, actualElapsedMs, lastRateUsed);
+      }
+
       this.isSpeaking = false;
 
       const nowMs = Math.round(video.currentTime * 1000);
