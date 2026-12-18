@@ -141,7 +141,6 @@ export class DubbingController {
       })
       .catch(() => null);
 
-    // Giới hạn cache trong RAM khoảng 80 đoạn để nhẹ bộ nhớ
     if (this.audioCache.size > 80) {
       const firstKey = this.audioCache.keys().next().value;
       if (firstKey) this.audioCache.delete(firstKey);
@@ -158,7 +157,7 @@ export class DubbingController {
   ): void {
     if (settings.dubEngine === 'webspeech') return;
 
-    for (let i = fromIdx + 1; i <= Math.min(cues.length - 1, fromIdx + 2); i++) {
+    for (let i = fromIdx + 1; i <= Math.min(cues.length - 1, fromIdx + 3); i++) {
       const text = sanitizeTextForDubbing(cues[i].viText, cues[i].enText);
       if (!text) continue;
       for (const chunk of splitTextForTts(text)) {
@@ -170,6 +169,19 @@ export class DubbingController {
         );
       }
     }
+  }
+
+  private computeCurrentRate(
+    video: HTMLVideoElement,
+    cue: TranslatedCue,
+    text: string,
+    settings: ExtensionSettings,
+  ): number {
+    const nowMs = Math.round(video.currentTime * 1000);
+    const playbackSpeed = Math.max(0.5, video.playbackRate || 1);
+    const remainingMs = Math.max(600, (cue.endMs - nowMs) / playbackSpeed);
+    const effectiveBase = settings.dubRate * Math.max(1, playbackSpeed);
+    return computeAdaptiveRate(effectiveBase, text, remainingMs);
   }
 
   private playAudioChunk(dataUrl: string, rate: number, volume: number, token: number): Promise<void> {
@@ -201,7 +213,6 @@ export class DubbingController {
       audio.addEventListener('ended', done, { once: true });
       audio.addEventListener('error', done, { once: true });
 
-      // Watchdog chống treo tối đa 15 giây
       this.watchdogTimer = window.setTimeout(done, 15000);
 
       void audio.play().catch(() => {
@@ -275,13 +286,13 @@ export class DubbingController {
     this.applyDucking(video, settings);
     this.prefetchAhead(cues, cueIdx, settings);
 
-    const rate = computeAdaptiveRate(settings.dubRate, text, cue.endMs - cue.startMs);
     const chunks = splitTextForTts(text);
 
     for (const chunk of chunks) {
       if (token !== this.speakToken) break;
 
       if (settings.dubEngine === 'webspeech') {
+        const rate = this.computeCurrentRate(video, cue, text, settings);
         await this.speakWebSpeechChunk(chunk, rate, settings.dubVolume, token);
       } else {
         const dataUrl = await this.getAudioDataUrl(
@@ -292,10 +303,11 @@ export class DubbingController {
         );
         if (token !== this.speakToken) break;
 
+        // Tính lại tốc độ theo thời gian còn lại thực tế ngay sau khi tải xong MP3
+        const rate = this.computeCurrentRate(video, cue, text, settings);
         if (dataUrl) {
           await this.playAudioChunk(dataUrl, rate, settings.dubVolume, token);
         } else {
-          // Fallback sang giọng trình duyệt nếu Google TTS tạm thời bị chặn
           await this.speakWebSpeechChunk(chunk, rate, settings.dubVolume, token);
         }
       }
@@ -304,7 +316,6 @@ export class DubbingController {
     if (token === this.speakToken) {
       this.isSpeaking = false;
 
-      // Kiểm tra xem có câu tiếp theo đang hoạt động ngay không; nếu không thì trả lại âm lượng video
       const nowMs = Math.round(video.currentTime * 1000);
       const nextIdx = findActiveCueIndex(cues, nowMs);
       if (
