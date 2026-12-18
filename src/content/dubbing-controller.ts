@@ -179,9 +179,9 @@ export class DubbingController {
   ): number {
     const nowMs = Math.round(video.currentTime * 1000);
     const playbackSpeed = Math.max(0.5, video.playbackRate || 1);
-    const remainingMs = Math.max(550, (cue.endMs - nowMs) / playbackSpeed);
+    const remainingMs = Math.max(600, (cue.endMs - nowMs) / playbackSpeed);
     const effectiveBase = settings.dubRate * Math.max(1, playbackSpeed);
-    return computeAdaptiveRate(effectiveBase, text, remainingMs, 1.0, 2.25);
+    return computeAdaptiveRate(effectiveBase, text, remainingMs, 0.75, 1.95);
   }
 
   private playAudioChunk(dataUrl: string, rate: number, volume: number, token: number): Promise<void> {
