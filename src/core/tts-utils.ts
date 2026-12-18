@@ -83,24 +83,26 @@ export function splitTextForTts(text: string, maxLen = 180): string[] {
 }
 
 /**
- * Điều chỉnh tốc độ đọc dựa trên tốc độ thực tế của Tiếng Việt (~11.8 ký tự/giây ở 1.0x)
- * và khoảng thời gian còn lại để giọng đọc luôn bám sát phụ đề trên màn hình.
+ * Tính tốc độ đọc thích ứng dựa trên tốc độ thực tế Tiếng Việt (~9.5 ký tự/giây ở 1.0x)
+ * và thời gian còn lại của câu phụ đề.
  */
 export function computeAdaptiveRate(
   baseRate: number,
   text: string,
   durationMs: number,
+  maxBoost = 0.35,
+  maxAbsoluteRate = 1.75,
 ): number {
-  const safeBase = Math.max(0.75, Math.min(1.8, baseRate));
+  const safeBase = Math.max(0.75, Math.min(2.2, baseRate));
   const charCount = text.trim().length;
   if (charCount === 0 || durationMs <= 0) return safeBase;
 
-  const estimatedMsAt1x = (charCount / 11.8) * 1000;
-  const targetDurationMs = Math.max(650, durationMs - 150);
+  const estimatedMsAt1x = (charCount / 9.5) * 1000;
+  const targetDurationMs = Math.max(550, durationMs - 120);
   const neededRate = estimatedMsAt1x / targetDurationMs;
 
-  const blended = Math.max(safeBase, Math.min(neededRate, safeBase + 0.35));
-  return Number(Math.max(0.8, Math.min(1.75, blended)).toFixed(2));
+  const blended = Math.max(safeBase, Math.min(neededRate, safeBase + maxBoost));
+  return Number(Math.max(0.8, Math.min(maxAbsoluteRate, blended)).toFixed(2));
 }
 
 /**
