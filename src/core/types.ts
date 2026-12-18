@@ -15,6 +15,7 @@ export interface ExtensionSettings {
   dubEnabled: boolean;
   dubEngine: DubEngine;
   dubRate: number;
+  autoMatchSpeakerPace: boolean;
   dubVolume: number;
   duckOriginalAudio: boolean;
   originalDuckVolume: number;
@@ -34,11 +35,20 @@ export const DEFAULT_SETTINGS: ExtensionSettings = {
   dubEnabled: false,
   dubEngine: 'google-tts',
   dubRate: 1.15,
+  autoMatchSpeakerPace: true,
   dubVolume: 1.0,
   duckOriginalAudio: true,
   originalDuckVolume: 0.18,
   openaiTtsVoice: 'nova',
 };
+
+export interface PaceStatus {
+  wpm: number;
+  label: string;
+  multiplier: number;
+  calibration: number;
+  lastAppliedRate: number;
+}
 
 export interface RawCaptionCue {
   startMs: number;
