@@ -622,6 +622,18 @@ window.addEventListener('message', (event: MessageEvent<MainToIsolatedMessage>) 
   }
 });
 
+chrome.runtime.onMessage.addListener(
+  (message: { type?: string }, _sender, sendResponse: (res: unknown) => void) => {
+    if (message?.type === 'GET_PACE_STATUS') {
+      sendResponse({
+        ok: true,
+        pace: dubbingController.getPaceStatus(settings),
+      });
+    }
+    return false;
+  },
+);
+
 chrome.storage.onChanged.addListener((changes, areaName) => {
   if (areaName !== 'sync') return;
   const updated: Partial<ExtensionSettings> = {};
