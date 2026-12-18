@@ -1,5 +1,10 @@
 import { findActiveCueIndex } from '../core/subtitle-sync';
-import { computeAdaptiveRate, pickBestVietnameseVoice, splitTextForTts } from '../core/tts-utils';
+import {
+  computeAdaptiveRate,
+  pickBestVietnameseVoice,
+  sanitizeTextForDubbing,
+  splitTextForTts,
+} from '../core/tts-utils';
 import type {
   BackgroundRequest,
   BackgroundResponse,
@@ -154,7 +159,7 @@ export class DubbingController {
     if (settings.dubEngine === 'webspeech') return;
 
     for (let i = fromIdx + 1; i <= Math.min(cues.length - 1, fromIdx + 2); i++) {
-      const text = cues[i].viText.trim();
+      const text = sanitizeTextForDubbing(cues[i].viText, cues[i].enText);
       if (!text) continue;
       for (const chunk of splitTextForTts(text)) {
         void this.getAudioDataUrl(
@@ -258,9 +263,12 @@ export class DubbingController {
     this.isSpeaking = true;
     this.lastSpokenCueIndex = cueIdx;
 
-    const text = cue.viText.trim();
+    const text = sanitizeTextForDubbing(cue.viText, cue.enText);
     if (!text) {
       this.isSpeaking = false;
+      if (this.isDucked) {
+        this.restoreVideoVolume();
+      }
       return;
     }
 
@@ -304,7 +312,7 @@ export class DubbingController {
         !settings.dubEnabled ||
         nextIdx === -1 ||
         nextIdx === this.lastSpokenCueIndex ||
-        !cues[nextIdx]?.viText.trim()
+        !sanitizeTextForDubbing(cues[nextIdx]?.viText ?? '', cues[nextIdx]?.enText)
       ) {
         this.restoreVideoVolume();
       }
@@ -339,6 +347,15 @@ export class DubbingController {
 
     const activeCue = cues[activeIdx];
     if (!activeCue.viText.trim()) {
+      return;
+    }
+
+    const speakable = sanitizeTextForDubbing(activeCue.viText, activeCue.enText);
+    if (!speakable) {
+      this.lastSpokenCueIndex = activeIdx;
+      if (this.isDucked) {
+        this.restoreVideoVolume();
+      }
       return;
     }
 
