@@ -2,14 +2,12 @@ import { SpeechRateTracker } from '../core/speech-rate-tracker';
 import { findActiveCueIndex } from '../core/subtitle-sync';
 import {
   computeAdaptiveRate,
-  pickBestVietnameseVoice,
   sanitizeTextForDubbing,
   splitTextForTts,
 } from '../core/tts-utils';
 import type {
   BackgroundRequest,
   BackgroundResponse,
-  DubEngine,
   ExtensionSettings,
   PaceStatus,
   TranslatedCue,
@@ -31,21 +29,9 @@ export class DubbingController {
   private activeVideoEl: HTMLVideoElement | null = null;
 
   private readonly audioCache = new Map<string, Promise<string | null>>();
-  private cachedVoice: SpeechSynthesisVoice | null = null;
 
   constructor(sendBg: SendBgFn) {
     this.sendBg = sendBg;
-    this.initWebSpeechVoices();
-  }
-
-  private initWebSpeechVoices(): void {
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-    const refresh = () => {
-      const voices = window.speechSynthesis.getVoices();
-      this.cachedVoice = pickBestVietnameseVoice(voices);
-    };
-    refresh();
-    window.speechSynthesis.addEventListener('voiceschanged', refresh);
   }
 
   public getPaceStatus(settings: ExtensionSettings): PaceStatus {
@@ -83,14 +69,6 @@ export class DubbingController {
         // Bỏ qua
       }
       this.activeAudio = null;
-    }
-
-    if ('speechSynthesis' in window) {
-      try {
-        window.speechSynthesis.cancel();
-      } catch {
-        // Bỏ qua
-      }
     }
 
     this.restoreVideoVolume();
@@ -132,22 +110,14 @@ export class DubbingController {
     this.savedVideoVolume = null;
   }
 
-  private getAudioDataUrl(
-    chunk: string,
-    engine: DubEngine,
-    apiKey: string,
-    voice: string,
-  ): Promise<string | null> {
-    const cacheKey = `${engine}::${voice}::${chunk}`;
+  private getAudioDataUrl(chunk: string): Promise<string | null> {
+    const cacheKey = `google-tts::${chunk}`;
     const existing = this.audioCache.get(cacheKey);
     if (existing) return existing;
 
     const req = this.sendBg({
       type: 'SYNTHESIZE_TTS',
       text: chunk,
-      engine,
-      apiKey,
-      voice,
     })
       .then((res) => {
         if (res.ok && res.audioBase64) {
@@ -169,20 +139,12 @@ export class DubbingController {
   private prefetchAhead(
     cues: readonly TranslatedCue[],
     fromIdx: number,
-    settings: ExtensionSettings,
   ): void {
-    if (settings.dubEngine === 'webspeech') return;
-
     for (let i = fromIdx + 1; i <= Math.min(cues.length - 1, fromIdx + 3); i++) {
       const text = sanitizeTextForDubbing(cues[i].viText, cues[i].enText);
       if (!text) continue;
       for (const chunk of splitTextForTts(text)) {
-        void this.getAudioDataUrl(
-          chunk,
-          settings.dubEngine,
-          settings.apiKey,
-          settings.openaiTtsVoice,
-        );
+        void this.getAudioDataUrl(chunk);
       }
     }
   }
@@ -244,48 +206,6 @@ export class DubbingController {
     });
   }
 
-  private speakWebSpeechChunk(text: string, rate: number, volume: number, token: number): Promise<void> {
-    return new Promise((resolve) => {
-      if (token !== this.speakToken || !('speechSynthesis' in window)) {
-        resolve();
-        return;
-      }
-
-      const utterance = new SpeechSynthesisUtterance(text);
-      utterance.lang = 'vi-VN';
-      utterance.rate = rate;
-      utterance.volume = Math.max(0, Math.min(1, volume));
-
-      if (!this.cachedVoice) {
-        this.cachedVoice = pickBestVietnameseVoice(window.speechSynthesis.getVoices());
-      }
-      if (this.cachedVoice) {
-        utterance.voice = this.cachedVoice;
-      }
-
-      let settled = false;
-      const done = () => {
-        if (settled) return;
-        settled = true;
-        if (this.watchdogTimer !== null) {
-          window.clearTimeout(this.watchdogTimer);
-          this.watchdogTimer = null;
-        }
-        resolve();
-      };
-
-      utterance.onend = done;
-      utterance.onerror = done;
-      this.watchdogTimer = window.setTimeout(done, 15000);
-
-      try {
-        window.speechSynthesis.speak(utterance);
-      } catch {
-        done();
-      }
-    });
-  }
-
   private async speakCue(
     cue: TranslatedCue,
     cueIdx: number,
@@ -308,7 +228,7 @@ export class DubbingController {
 
     this.paceTracker.updateFromCueWindow(cues, cueIdx);
     this.applyDucking(video, settings);
-    this.prefetchAhead(cues, cueIdx, settings);
+    this.prefetchAhead(cues, cueIdx);
 
     const chunks = splitTextForTts(text);
     const speakStartAt = performance.now();
@@ -317,24 +237,12 @@ export class DubbingController {
     for (const chunk of chunks) {
       if (token !== this.speakToken) break;
 
-      if (settings.dubEngine === 'webspeech') {
-        lastRateUsed = this.computeCurrentRate(video, cue, text, settings);
-        await this.speakWebSpeechChunk(chunk, lastRateUsed, settings.dubVolume, token);
-      } else {
-        const dataUrl = await this.getAudioDataUrl(
-          chunk,
-          settings.dubEngine,
-          settings.apiKey,
-          settings.openaiTtsVoice,
-        );
-        if (token !== this.speakToken) break;
+      const dataUrl = await this.getAudioDataUrl(chunk);
+      if (token !== this.speakToken) break;
 
-        lastRateUsed = this.computeCurrentRate(video, cue, text, settings);
-        if (dataUrl) {
-          await this.playAudioChunk(dataUrl, lastRateUsed, settings.dubVolume, token);
-        } else {
-          await this.speakWebSpeechChunk(chunk, lastRateUsed, settings.dubVolume, token);
-        }
+      lastRateUsed = this.computeCurrentRate(video, cue, text, settings);
+      if (dataUrl) {
+        await this.playAudioChunk(dataUrl, lastRateUsed, settings.dubVolume, token);
       }
     }
 
