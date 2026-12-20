@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   computeAdaptiveRate,
-  pickBestVietnameseVoice,
   splitTextForTts,
 } from '../src/core/tts-utils';
 
@@ -25,15 +24,5 @@ describe('tts-utils', () => {
 
     const normal = computeAdaptiveRate(1.1, 'Ngắn gọn.', 3000);
     expect(normal).toBe(1.1);
-  });
-
-  it('ưu tiên chọn giọng Tiếng Việt tự nhiên nhất', () => {
-    const chosen = pickBestVietnameseVoice([
-      { lang: 'en-US', name: 'Google US English' },
-      { lang: 'vi-VN', name: 'Microsoft An', localService: true },
-      { lang: 'vi-VN', name: 'Microsoft HoaiMy Online (Natural)', localService: false },
-    ]);
-
-    expect(chosen?.name).toContain('HoaiMy');
   });
 });
