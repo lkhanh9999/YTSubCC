@@ -1,9 +1,3 @@
-export interface VoiceDescriptor {
-  lang: string;
-  name: string;
-  localService?: boolean;
-}
-
 /**
  * Loại bỏ các ký hiệu không phải lời nói như [Music], (music), ♪, Âm nhạc, >>, <<
  * trước khi đưa vào bộ đọc lồng tiếng.
@@ -103,25 +97,4 @@ export function computeAdaptiveRate(
 
   const blended = Math.max(safeBase, Math.min(neededRate, safeBase + maxBoost));
   return Number(Math.max(0.8, Math.min(maxAbsoluteRate, blended)).toFixed(2));
-}
-
-/**
- * Chọn giọng Tiếng Việt tốt nhất từ danh sách Web Speech API của trình duyệt.
- */
-export function pickBestVietnameseVoice<T extends VoiceDescriptor>(voices: readonly T[]): T | null {
-  const viVoices = voices.filter((v) => v.lang.toLowerCase().startsWith('vi'));
-  if (viVoices.length === 0) return null;
-
-  const scoreVoice = (v: T): number => {
-    const name = v.name.toLowerCase();
-    let score = 0;
-    if (name.includes('natural') || name.includes('online')) score += 40;
-    if (name.includes('google')) score += 30;
-    if (name.includes('hoaimy') || name.includes('namminh')) score += 25;
-    if (name.includes('microsoft')) score += 15;
-    if (v.localService === false) score += 5;
-    return score;
-  };
-
-  return [...viVoices].sort((a, b) => scoreVoice(b) - scoreVoice(a))[0];
 }
