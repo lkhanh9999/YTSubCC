@@ -1,6 +1,6 @@
 export type TranslationProvider = 'google' | 'gemini' | 'openai';
 export type DisplayMode = 'bilingual' | 'vi-only';
-export type DubEngine = 'google-tts' | 'webspeech' | 'openai-tts';
+export type DubEngine = 'google-tts';
 
 export interface ExtensionSettings {
   enabled: boolean;
@@ -19,7 +19,6 @@ export interface ExtensionSettings {
   dubVolume: number;
   duckOriginalAudio: boolean;
   originalDuckVolume: number;
-  openaiTtsVoice: string;
 }
 
 export const DEFAULT_SETTINGS: ExtensionSettings = {
@@ -39,7 +38,6 @@ export const DEFAULT_SETTINGS: ExtensionSettings = {
   dubVolume: 1.0,
   duckOriginalAudio: true,
   originalDuckVolume: 0.18,
-  openaiTtsVoice: 'nova',
 };
 
 export interface PaceStatus {
@@ -117,9 +115,6 @@ export type BackgroundRequest =
   | {
       type: 'SYNTHESIZE_TTS';
       text: string;
-      engine: DubEngine;
-      apiKey: string;
-      voice: string;
     }
   | {
       type: 'GET_CACHED_VIDEO';
