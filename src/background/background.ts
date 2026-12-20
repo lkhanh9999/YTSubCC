@@ -3,7 +3,6 @@ import type {
   BackgroundRequest,
   BackgroundResponse,
   CachedVideoSubtitles,
-  DubEngine,
   TranslatedCue,
 } from '../core/types';
 
@@ -36,52 +35,6 @@ async function fetchGoogleTtsAudio(text: string): Promise<{ audioBase64: string;
     audioBase64: arrayBufferToBase64(buf),
     mimeType: 'audio/mpeg',
   };
-}
-
-async function fetchOpenAiTtsAudio(
-  text: string,
-  apiKey: string,
-  voice: string,
-): Promise<{ audioBase64: string; mimeType: string }> {
-  const res = await fetch('https://api.openai.com/v1/audio/speech', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${apiKey.trim()}`,
-    },
-    body: JSON.stringify({
-      model: 'tts-1',
-      voice: voice.trim() || 'nova',
-      input: text,
-      response_format: 'mp3',
-    }),
-  });
-
-  if (!res.ok) {
-    throw new Error(`OpenAI TTS HTTP ${res.status}`);
-  }
-
-  const buf = await res.arrayBuffer();
-  return {
-    audioBase64: arrayBufferToBase64(buf),
-    mimeType: 'audio/mpeg',
-  };
-}
-
-async function synthesizeTts(
-  text: string,
-  engine: DubEngine,
-  apiKey: string,
-  voice: string,
-): Promise<{ audioBase64: string; mimeType: string }> {
-  if (engine === 'openai-tts' && apiKey.trim()) {
-    try {
-      return await fetchOpenAiTtsAudio(text, apiKey, voice);
-    } catch {
-      return fetchGoogleTtsAudio(text);
-    }
-  }
-  return fetchGoogleTtsAudio(text);
 }
 
 async function getCachedVideo(videoId: string): Promise<TranslatedCue[] | null> {
@@ -147,7 +100,7 @@ async function handleMessage(msg: BackgroundRequest): Promise<BackgroundResponse
       };
     }
     case 'SYNTHESIZE_TTS': {
-      const audio = await synthesizeTts(msg.text, msg.engine, msg.apiKey, msg.voice);
+      const audio = await fetchGoogleTtsAudio(msg.text);
       return {
         ok: true,
         audioBase64: audio.audioBase64,
