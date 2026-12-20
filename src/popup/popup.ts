@@ -72,7 +72,6 @@ async function initPopup(): Promise<void> {
   const apiFields = byId<HTMLDivElement>('apiFields');
   const apiKeyInput = byId<HTMLInputElement>('apiKey');
   const modelInput = byId<HTMLInputElement>('model');
-  const openaiTtsVoiceSelect = byId<HTMLSelectElement>('openaiTtsVoice');
   const clearCacheBtn = byId<HTMLButtonElement>('clearCacheBtn');
   const statusText = byId<HTMLParagraphElement>('statusText');
 
@@ -91,7 +90,7 @@ async function initPopup(): Promise<void> {
   bgOpacityValue.textContent = `${Math.round(stored.bgOpacity * 100)}%`;
 
   dubEnabledInput.checked = stored.dubEnabled;
-  dubEngineSelect.value = stored.dubEngine;
+  dubEngineSelect.value = 'google-tts';
   autoMatchInput.checked = stored.autoMatchSpeakerPace;
   dubRateInput.value = String(stored.dubRate);
   dubRateValue.textContent = `${stored.dubRate.toFixed(2)}x`;
@@ -104,10 +103,9 @@ async function initPopup(): Promise<void> {
   providerSelect.value = stored.provider;
   apiKeyInput.value = stored.apiKey;
   modelInput.value = stored.model;
-  openaiTtsVoiceSelect.value = stored.openaiTtsVoice;
 
   const toggleDynamicFields = () => {
-    const needsKey = providerSelect.value !== 'google' || dubEngineSelect.value === 'openai-tts';
+    const needsKey = providerSelect.value !== 'google';
     apiFields.classList.toggle('hidden', !needsKey);
     duckVolumeField.classList.toggle('hidden', !duckOriginalInput.checked);
   };
@@ -187,9 +185,6 @@ async function initPopup(): Promise<void> {
 
   apiKeyInput.addEventListener('change', () => savePartial({ apiKey: apiKeyInput.value.trim() }));
   modelInput.addEventListener('change', () => savePartial({ model: modelInput.value.trim() }));
-  openaiTtsVoiceSelect.addEventListener('change', () =>
-    savePartial({ openaiTtsVoice: openaiTtsVoiceSelect.value }),
-  );
 
   clearCacheBtn.addEventListener('click', () => {
     void chrome.runtime.sendMessage({ type: 'CLEAR_CACHE' }).then(() => {
